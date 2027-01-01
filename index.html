@@ -690,3 +690,8 @@
   </script>
 </body>
 </html>
+
+<ul class="atlas-bullets">
+  <li>${escapeHtml(item.sourceName)} · ${escapeHtml(item.region || "INTL")}</li>
+  <li>${escapeHtml(item.link ? "Opens full story at source" : "Headline-only wire item")}</li>
+</ul>
