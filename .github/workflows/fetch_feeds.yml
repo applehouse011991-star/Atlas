@@ -1,45 +1,32 @@
-name
-:
-Fetch ATLAS RSS Feeds
+name: Fetch ATLAS RSS Feeds
 
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 
-on
-:
+permissions:
+  contents: write
 
+jobs:
+  update-feeds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
 
-schedule
-:
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
+      - name: Fetch RSS/Atom feeds into feeds.json
+        run: node scripts/fetch-feeds.mjs
 
-0
-:
-1 key
-
-workflow_dispatch
-:
-null
-
-
-permissions
-:
-
-contents
-:
-write
-
-
-jobs
-:
-
-
-update-feeds
-:
-
-runs-on
-:
-ubuntu-latest
-
-
-steps
-:
-4 items
+      - name: Commit feeds.json if changed
+        run: |
+          git config user.name "atlas-bot"
+          git config user.email "atlas-bot@users.noreply.github.com"
+          git add feeds.json
+          git diff --staged --quiet || git commit -m "chore: refresh feeds.json"
+          git push
