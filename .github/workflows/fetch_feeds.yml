@@ -69,3 +69,169 @@ jobs:
           git add feeds.json
           git diff --staged --quiet || git commit -m "chore: refresh feeds.json"
           git push
+name: Fetch ATLAS RSS Feeds
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-feeds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Fetch RSS/Atom feeds into feeds.json
+        run: |
+          node -e '
+          const fs = require("fs");
+          const PER_FEED_LIMIT = 30;
+          const MAX_TOTAL_ITEMS = 600;
+
+          const FEEDS = [
+            // South America & LATAM (priority)
+            { id: "mercopress-main", region: "SA", name: "MercoPress", handle: "@mercopress", isBot: true, url: "https://en.mercopress.com/rss/" },
+            { id: "mercopress-ar", region: "SA", name: "MercoPress Argentina", handle: "@mercopress_ar", isBot: true, url: "https://en.mercopress.com/rss/argentina" },
+            { id: "mercopress-br", region: "SA", name: "MercoPress Brazil", handle: "@mercopress_br", isBot: true, url: "https://en.mercopress.com/rss/brazil" },
+            { id: "mercopress-py", region: "SA", name: "MercoPress Paraguay", handle: "@mercopress_py", isBot: true, url: "https://en.mercopress.com/rss/paraguay" },
+            { id: "mercopress-uy", region: "SA", name: "MercoPress Uruguay", handle: "@mercopress_uy", isBot: true, url: "https://en.mercopress.com/rss/uruguay" },
+            { id: "mercopress-ve", region: "SA", name: "MercoPress Venezuela", handle: "@mercopress_ve", isBot: true, url: "https://en.mercopress.com/rss/venezuela" },
+            { id: "agencia-brasil", region: "SA", name: "Agência Brasil", handle: "@agenciabrasil", isBot: false, url: "https://agenciabrasil.ebc.com.br/rss.xml" },
+            { id: "brasil-de-fato", region: "SA", name: "Brasil de Fato", handle: "@brasildefato", isBot: false, url: "https://www.brasildefato.com.br/rss2.xml" },
+            { id: "cnn-brasil", region: "SA", name: "CNN Brasil", handle: "@cnnbrasil", isBot: false, url: "https://www.cnnbrasil.com.br/feed/" },
+            { id: "folha-sp", region: "SA", name: "Folha de S.Paulo", handle: "@folha", isBot: false, url: "https://feeds.folha.uol.com.br/emcimadahora/rss091.xml" },
+            { id: "clarin", region: "SA", name: "Clarín", handle: "@clarincom", isBot: false, url: "https://www.clarin.com/rss/politica/" },
+            { id: "elpais-america", region: "SA", name: "El País América", handle: "@elpais_america", isBot: false, url: "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/america/portada" },
+            { id: "dw-es", region: "SA", name: "DW Español", handle: "@dw_espanol", isBot: true, url: "https://rss.dw.com/rdf/rss-sp-top" },
+            { id: "latam-reports", region: "SA", name: "Latin America Reports", handle: "@latamreports", isBot: false, url: "https://latinamericareports.com/feed" },
+            { id: "news-americas", region: "SA", name: "News Americas Now", handle: "@newsamericas", isBot: false, url: "https://newsamericasnow.com/feed" },
+
+            // United States
+            { id: "npr", region: "US", name: "NPR News", handle: "@npr_rss_bot", isBot: true, url: "https://feeds.npr.org/1001/rss.xml" },
+            { id: "pbs", region: "US", name: "PBS News Hour", handle: "@newshour", isBot: false, url: "https://www.pbs.org/newshour/feeds/rss/headlines" },
+            { id: "abc", region: "US", name: "ABC News", handle: "@abc", isBot: false, url: "https://abcnews.com/abcnews/topstories" },
+            { id: "cbs", region: "US", name: "CBS News", handle: "@cbsnews", isBot: false, url: "https://www.cbsnews.com/latest/rss/main" },
+            { id: "nbc", region: "US", name: "NBC News", handle: "@nbcnews", isBot: false, url: "https://feeds.nbcnews.com/nbcnews/public/news" },
+            { id: "fox", region: "US", name: "Fox News", handle: "@foxnews", isBot: false, url: "https://moxie.foxnews.com/google-publisher/latest.xml" },
+            { id: "msnow", region: "US", name: "MS NOW", handle: "@msnow", isBot: false, url: "https://www.ms.now/feed" },
+            { id: "nyt-home", region: "US", name: "NYT Top Stories", handle: "@nytimes", isBot: false, url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml" },
+            { id: "nyt-world", region: "US", name: "NYT World", handle: "@nytimes_world", isBot: true, url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml" },
+            { id: "nyt-politics", region: "US", name: "NYT Politics", handle: "@nytimes_pol", isBot: true, url: "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml" },
+            { id: "nyt-biz", region: "US", name: "NYT Business", handle: "@nytimes_biz", isBot: true, url: "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml" },
+            { id: "wapo-world", region: "US", name: "Washington Post World", handle: "@washpost_world", isBot: true, url: "https://feeds.washingtonpost.com/rss/world" },
+            { id: "wapo-pol", region: "US", name: "Washington Post Politics", handle: "@washpost_pol", isBot: true, url: "https://feeds.washingtonpost.com/rss/politics" },
+            { id: "latimes", region: "US", name: "Los Angeles Times", handle: "@latimes", isBot: false, url: "https://www.latimes.com/index.rss" },
+            { id: "nypost", region: "US", name: "New York Post", handle: "@nypost", isBot: false, url: "https://nypost.com/feed/" },
+            { id: "politico", region: "US", name: "Politico", handle: "@politico", isBot: false, url: "https://rss.politico.com/politics-news.xml" },
+            { id: "thehill", region: "US", name: "The Hill", handle: "@thehill", isBot: false, url: "https://thehill.com/news/feed/" },
+            { id: "axios", region: "US", name: "Axios", handle: "@axios", isBot: false, url: "https://api.axios.com/feed/" },
+            { id: "propublica", region: "US", name: "ProPublica", handle: "@propublica", isBot: false, url: "https://www.propublica.org/feeds/propublica/main" },
+            { id: "time", region: "US", name: "TIME", handle: "@time", isBot: false, url: "https://time.com/feed/" },
+            { id: "yahoo", region: "US", name: "Yahoo News", handle: "@yahoonews", isBot: false, url: "https://news.yahoo.com/rss/topstories" },
+            { id: "atlantic", region: "US", name: "The Atlantic", handle: "@theatlantic", isBot: false, url: "https://www.theatlantic.com/feed/all/" },
+            { id: "newyorker", region: "US", name: "The New Yorker", handle: "@newyorker", isBot: false, url: "https://www.newyorker.com/feed/everything" },
+            { id: "vox", region: "US", name: "Vox", handle: "@voxdotcom", isBot: false, url: "https://www.vox.com/rss/index.xml" },
+            { id: "thenation", region: "US", name: "The Nation", handle: "@thenation", isBot: false, url: "https://www.thenation.com/feed/?post_type=article" },
+            { id: "natreview", region: "US", name: "National Review", handle: "@nro", isBot: false, url: "https://www.nationalreview.com/feed/" },
+            { id: "dailysignal", region: "US", name: "The Daily Signal", handle: "@dailysignal", isBot: false, url: "https://www.dailysignal.com/feed/" },
+            { id: "wsj-world", region: "US", name: "WSJ World", handle: "@wsj_world", isBot: true, url: "https://feeds.content.dowjones.io/public/rss/RSSWorldNews" },
+            { id: "wsj-markets", region: "US", name: "WSJ Markets", handle: "@wsj_markets", isBot: true, url: "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain" },
+            { id: "cnbc", region: "US", name: "CNBC", handle: "@cnbc", isBot: false, url: "https://www.cnbc.com/id/100003114/device/rss/rss.html" },
+            { id: "marketwatch", region: "US", name: "MarketWatch", handle: "@marketwatch", isBot: false, url: "https://feeds.content.dowjones.io/public/rss/mw_topstories" },
+            { id: "bloomberg-mkt", region: "US", name: "Bloomberg Markets", handle: "@markets", isBot: true, url: "https://www.bloomberg.com/feeds/markets/news.rss" },
+            { id: "bi", region: "US", name: "Business Insider", handle: "@businessinsider", isBot: false, url: "https://feeds.businessinsider.com/custom/all" },
+            { id: "gnews-ap", region: "US", name: "AP Wire (Google News)", handle: "@ap_wire_bot", isBot: true, url: "https://news.google.com/rss/search?q=when:24h+site:apnews.com&hl=en-US&gl=US&ceid=US:en" },
+            { id: "gnews-reuters", region: "US", name: "Reuters Wire (Google News)", handle: "@reuters_bot", isBot: true, url: "https://news.google.com/rss/search?q=when:24h+site:reuters.com&ceid=US:en&hl=en-US&gl=US" },
+            { id: "gnews-cnn", region: "US", name: "CNN Wire (Google News)", handle: "@cnn_bot", isBot: true, url: "https://news.google.com/rss/search?q=when:24h+site:cnn.com+-intitle:sitemap+-site:cnn.com/business/calculators&hl=en-US&gl=US&ceid=US:en" }
+          ];
+
+          const decodeEntities = (s) => s
+            .replace(/<!\[CDATA\[|\]\]>/g, "")
+            .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+            .replace(/&quot;/g, "\"").replace(/&#39;/g, "'");
+
+          async function run() {
+            const fetched = [];
+            for (const f of FEEDS) {
+              try {
+                const res = await fetch(f.url, {
+                  headers: { "User-Agent": "Mozilla/5.0 (compatible; ATLAS-RSS-Bot/1.1)" },
+                  signal: AbortSignal.timeout(12000)
+                });
+                if (!res.ok) {
+                  console.warn(`[skip] ${f.id}: HTTP ${res.status}`);
+                  continue;
+                }
+                const xml = await res.text();
+                const matches = [...xml.matchAll(/<item[\s\S]*?<\/item>|<entry[\s\S]*?<\/entry>/gi)].slice(0, PER_FEED_LIMIT);
+                if (!matches.length) {
+                  console.warn(`[empty] ${f.id}: 0 entries`);
+                  continue;
+                }
+                matches.forEach((m, idx) => {
+                  const block = m[0];
+                  const title = decodeEntities(block.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "")
+                    .replace(/<[^>]+>/g, "").trim();
+                  const link = decodeEntities(
+                    block.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] ||
+                    block.match(/<link[^>]*href="([^"]+)"/i)?.[1] || ""
+                  ).trim();
+                  if (title) {
+                    fetched.push({
+                      id: `${f.id}-${Buffer.from(link || title).toString("base64url").slice(0, 12)}-${idx}`,
+                      sourceId: f.id,
+                      region: f.region,
+                      sourceName: f.name,
+                      handle: f.handle,
+                      isBot: f.isBot,
+                      title,
+                      link,
+                      fetchedAt: new Date().toISOString()
+                    });
+                  }
+                });
+                console.log(`[ok] ${f.id}: ${matches.length} entries`);
+              } catch (err) {
+                console.warn(`[err] ${f.id}: ${err.message}`);
+              }
+            }
+
+            let existing = [];
+            try {
+              const prev = JSON.parse(fs.readFileSync("feeds.json", "utf8"));
+              if (Array.isArray(prev.items)) existing = prev.items;
+            } catch (_) {}
+
+            const seen = new Set();
+            const merged = [];
+            for (const item of [...fetched, ...existing]) {
+              const key = (item.link || `${item.sourceId}:${item.title}`).toLowerCase();
+              if (seen.has(key)) continue;
+              seen.add(key);
+              merged.push(item);
+              if (merged.length >= MAX_TOTAL_ITEMS) break;
+            }
+
+            fs.writeFileSync("feeds.json", JSON.stringify({ updatedAt: new Date().toISOString(), items: merged }, null, 2));
+            console.log(`Wrote ${merged.length} total items (${fetched.length} fresh).`);
+          }
+          run();
+          '
+
+      - name: Commit feeds.json if changed
+        run: |
+          git config user.name "atlas-bot"
+          git config user.email "atlas-bot@users.noreply.github.com"
+          git add feeds.json
+          git diff --staged --quiet || git commit -m "chore: refresh feeds.json"
+          git push
