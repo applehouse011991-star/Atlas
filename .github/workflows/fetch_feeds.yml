@@ -95,8 +95,8 @@ jobs:
         run: |
           node -e '
           const fs = require("fs");
-          const PER_FEED_LIMIT = 30;
-          const MAX_TOTAL_ITEMS = 600;
+          const PER_FEED_LIMIT = 50;
+          const MAX_TOTAL_ITEMS = 1000;
 
           const FEEDS = [
             // South America & LATAM (priority)
