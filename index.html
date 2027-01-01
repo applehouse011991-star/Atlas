@@ -1,6 +1,344 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ATLAS — Zero-Cost News &amp; BOT Mirror Reader</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 12 L84 86 L68 86 L61 70 L39 70 L32 86 L16 86 Z' fill='%23ffffff'/%3E%3Ccircle cx='50' cy='64' r='21' fill='%2322c55e'/%3E%3Cpath d='M50 26 L57 46 L43 46 Z' fill='%23172536'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
-<!-- ... existing code ... -->
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <header class="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
+    <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
+      <div class="flex items-center gap-3">
+        <svg viewBox="0 0 100 100" class="h-8 w-8 shrink-0" aria-label="ATLAS Logo">
+          <path d="M50 12 L84 86 L68 86 L61 70 L39 70 L32 86 L16 86 Z" fill="#ffffff"></path>
+          <circle cx="50" cy="64" r="21" fill="#22c55e"></circle>
+          <path d="M50 26 L57 46 L43 46 Z" fill="#172536"></path>
+        </svg>
+        <div>
+          <h1 class="text-base font-semibold tracking-tight text-white">ATLAS</h1>
+          <p class="text-xs text-slate-400">Zero-Cost News &amp; BOT Mirror Reader</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="status-pill" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300">
+          Loading feeds...
+        </span>
+        <button id="following-toggle-btn" type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition">
+          Following (<span id="following-count">0</span>)
+        </button>
+        <button id="refresh-btn" type="button" class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-emerald-400 transition">
+          Refresh
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-5xl px-4 py-6 space-y-6">
+    <section id="following-drawer" class="hidden rounded-xl border border-slate-800 bg-slate-900/90 p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Following &amp; Custom RSS</h2>
+          <p class="text-xs text-slate-400">Saved locally in your browser. Export JSON to share feeds for <code class="text-slate-200">fetch_feeds.yml</code>.</p>
+        </div>
+        <button id="export-feeds-btn" type="button" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-emerald-300 hover:border-emerald-500/60 transition">
+          Copy Feeds JSON
+        </button>
+      </div>
+      <form id="custom-feed-form" class="flex flex-col gap-2 sm:flex-row">
+        <input id="custom-feed-name" type="text" placeholder="Source name (e.g. Reuters)" class="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none" />
+        <input id="custom-feed-url" type="url" required placeholder="https://example.com/rss.xml" class="flex-1 rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none" />
+        <button type="submit" class="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-medium text-slate-950 hover:bg-emerald-400 transition">
+          Follow Feed
+        </button>
+      </form>
+      <div id="custom-feeds-list" class="flex flex-wrap gap-2 text-xs"></div>
+      <p id="export-feedback" class="text-xs text-emerald-400 hidden"></p>
+    </section>
+
+    <section class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex flex-wrap gap-2" id="filter-bar">
+        <button data-filter="for-you" class="filter-btn rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-emerald-500/60">
+          For You
+        </button>
+        <button data-filter="all" class="filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800">
+          All
+        </button>
+        <button data-filter="wire" class="filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800">
+          Wire Feeds
+        </button>
+        <button data-filter="bot" class="filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800">
+          BOT Mirrors
+        </button>
+      </div>
+      <input
+        id="search-input"
+        type="search"
+        placeholder="Search headlines or sources..."
+        class="w-full sm:w-72 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+      />
+    </section>
+
+    <section id="feed-list" class="grid gap-3"></section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "atlas_custom_feeds_v1";
+    const state = {
+      items: [],
+      customItems: [],
+      customFeeds: loadCustomFeeds(),
+      updatedAt: null,
+      filter: "for-you",
+      query: ""
+    };
+
+    const feedListEl = document.getElementById("feed-list");
+    const statusPillEl = document.getElementById("status-pill");
+    const searchInputEl = document.getElementById("search-input");
+    const refreshBtnEl = document.getElementById("refresh-btn");
+    const followingToggleBtn = document.getElementById("following-toggle-btn");
+    const followingDrawerEl = document.getElementById("following-drawer");
+    const followingCountEl = document.getElementById("following-count");
+    const customFeedFormEl = document.getElementById("custom-feed-form");
+    const customFeedsListEl = document.getElementById("custom-feeds-list");
+    const exportFeedsBtnEl = document.getElementById("export-feeds-btn");
+    const exportFeedbackEl = document.getElementById("export-feedback");
+
+    function loadCustomFeeds() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = JSON.parse(raw || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveCustomFeeds() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.customFeeds));
+      } catch (_) {}
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function rankForYou(items) {
+      const followedNames = new Set(state.customFeeds.map((f) => (f.name || "").toLowerCase()));
+      return [...items].sort((a, b) => {
+        const aBoost = followedNames.has((a.sourceName || "").toLowerCase()) ? 1 : 0;
+        const bBoost = followedNames.has((b.sourceName || "").toLowerCase()) ? 1 : 0;
+        if (bBoost !== aBoost) return bBoost - aBoost;
+        return String(b.fetchedAt || "").localeCompare(String(a.fetchedAt || ""));
+      });
+    }
+
+    function renderCustomFeeds() {
+      followingCountEl.textContent = String(state.customFeeds.length);
+      if (!state.customFeeds.length) {
+        customFeedsListEl.innerHTML = '<span class="text-slate-500">No custom feeds followed yet.</span>';
+        return;
+      }
+      customFeedsListEl.innerHTML = state.customFeeds
+        .map((feed, i) => `
+          <span class="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-slate-200">
+            ${escapeHtml(feed.name || feed.url)}
+            <button type="button" data-remove-feed="${i}" class="text-slate-400 hover:text-rose-300" aria-label="Remove feed">×</button>
+          </span>
+        `)
+        .join("");
+
+      customFeedsListEl.querySelectorAll("[data-remove-feed]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.removeFeed);
+          state.customFeeds.splice(idx, 1);
+          saveCustomFeeds();
+          renderCustomFeeds();
+          render();
+        });
+      });
+    }
+
+    function render() {
+      const combined = [...state.customItems, ...state.items];
+      const q = state.query.trim().toLowerCase();
+      let filtered = combined.filter((item) => {
+        if (state.filter === "bot" && !item.isBot) return false;
+        if (state.filter === "wire" && item.isBot) return false;
+        if (!q) return true;
+        return (
+          (item.title || "").toLowerCase().includes(q) ||
+          (item.sourceName || "").toLowerCase().includes(q) ||
+          (item.handle || "").toLowerCase().includes(q)
+        );
+      });
+
+      if (state.filter === "for-you") {
+        filtered = rankForYou(filtered);
+      }
+
+      if (state.updatedAt) {
+        const dt = new Date(state.updatedAt);
+        statusPillEl.textContent = Number.isNaN(dt.getTime())
+          ? `${combined.length} items`
+          : `${combined.length} items · ${dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+      } else {
+        statusPillEl.textContent = `${combined.length} items`;
+      }
+
+      if (!filtered.length) {
+        feedListEl.innerHTML = `
+          <div class="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-400">
+            No matching items in <code class="text-slate-200">feeds.json</code> yet. Run the <strong>Fetch ATLAS RSS Feeds</strong> workflow in GitHub Actions to populate it.
+          </div>
+        `;
+        return;
+      }
+
+      feedListEl.innerHTML = filtered
+        .map((item) => {
+          const badge = item.isBot
+            ? '<span class="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">BOT</span>'
+            : '<span class="rounded bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">WIRE</span>';
+          const safeLink = item.link && /^https?:\/\//i.test(item.link) ? escapeHtml(item.link) : "";
+          return `
+            <article class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 hover:border-slate-700 transition">
+              <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-1.5">
+                ${badge}
+                <span class="font-medium text-slate-200">${escapeHtml(item.sourceName || "Source")}</span>
+                <span>${escapeHtml(item.handle || "")}</span>
+              </div>
+              <h2 class="text-sm sm:text-base font-medium text-white leading-snug">
+                ${
+                  safeLink
+                    ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" class="hover:text-emerald-300 transition">${escapeHtml(item.title)}</a>`
+                    : escapeHtml(item.title)
+                }
+              </h2>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    async function fetchCustomFeedItems() {
+      const results = [];
+      for (const feed of state.customFeeds) {
+        if (!/^https?:\/\//i.test(feed.url || "")) continue;
+        try {
+          const res = await fetch(feed.url);
+          if (!res.ok) continue;
+          const xml = await res.text();
+          const doc = new DOMParser().parseFromString(xml, "text/xml");
+          const nodes = [...doc.querySelectorAll("item, entry")].slice(0, 5);
+          nodes.forEach((node, idx) => {
+            const title = (node.querySelector("title")?.textContent || "").trim();
+            const link = (node.querySelector("link")?.textContent || node.querySelector("link")?.getAttribute("href") || "").trim();
+            if (title) {
+              results.push({
+                id: `custom-${idx}-${feed.url}`,
+                sourceName: feed.name || "Custom RSS",
+                handle: "@custom_rss",
+                isBot: false,
+                title,
+                link,
+                fetchedAt: new Date().toISOString()
+              });
+            }
+          });
+        } catch (_) {}
+      }
+      state.customItems = results;
+    }
+
+    async function loadFeeds() {
+      statusPillEl.textContent = "Loading feeds...";
+      try {
+        const res = await fetch(`./feeds.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.items = Array.isArray(data.items) ? data.items : [];
+        state.updatedAt = data.updatedAt || null;
+      } catch (err) {
+        state.items = [];
+        state.updatedAt = null;
+        feedListEl.innerHTML = `
+          <div class="rounded-xl border border-rose-900/60 bg-rose-950/30 p-6 text-sm text-rose-200">
+            Could not load <code class="text-rose-100">feeds.json</code> (${escapeHtml(err.message)}). Make sure <code class="text-rose-100">feeds.json</code> exists in your repo root.
+          </div>
+        `;
+        statusPillEl.textContent = "Feed error";
+        return;
+      }
+      await fetchCustomFeedItems();
+      render();
+    }
+
+    followingToggleBtn.addEventListener("click", () => {
+      followingDrawerEl.classList.toggle("hidden");
+    });
+
+    customFeedFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nameInput = document.getElementById("custom-feed-name");
+      const urlInput = document.getElementById("custom-feed-url");
+      const url = urlInput.value.trim();
+      if (!/^https?:\/\//i.test(url)) return;
+      const name = nameInput.value.trim() || new URL(url).hostname;
+      state.customFeeds.push({ name, url });
+      saveCustomFeeds();
+      renderCustomFeeds();
+      nameInput.value = "";
+      urlInput.value = "";
+      await fetchCustomFeedItems();
+      render();
+    });
+
+    exportFeedsBtnEl.addEventListener("click", () => {
+      const payload = JSON.stringify(state.customFeeds, null, 2);
+      const helper = document.createElement("textarea");
+      helper.value = payload;
+      document.body.appendChild(helper);
+      helper.select();
+      try {
+        document.execCommand("copy");
+        exportFeedbackEl.textContent = "Copied custom feeds JSON to clipboard.";
+      } catch (_) {
+        exportFeedbackEl.textContent = payload;
+      }
+      document.body.removeChild(helper);
+      exportFeedbackEl.classList.remove("hidden");
+    });
+
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.filter = btn.dataset.filter;
+        document.querySelectorAll(".filter-btn").forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? "filter-btn rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-emerald-500/60"
+            : "filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800";
+        });
+        render();
+      });
+    });
+
+    searchInputEl.addEventListener("input", (e) => {
+      state.query = e.target.value;
+      render();
+    });
+
+    refreshBtnEl.addEventListener("click", loadFeeds);
+
+    renderCustomFeeds();
+    loadFeeds();
+  </script>
+</body>
+</html>
